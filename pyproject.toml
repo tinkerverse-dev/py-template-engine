@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "py-template-engine"
+version = "1.0.0"
+description = "HTML template engine with AST compiler, filters, inheritance, and autoescaping"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Valentinus Marvel" }]
+
+[project.scripts]
+py-template-engine = "template_engine.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
