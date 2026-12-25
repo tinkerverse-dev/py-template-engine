@@ -3,7 +3,40 @@
 from __future__ import annotations
 
 import html
+import types
 from typing import Any, Callable, Dict
+
+_BLOCKED_ATTRS = frozenset({
+    "gi_frame",
+    "gi_code",
+    "gi_yieldfrom",
+    "cr_frame",
+    "cr_code",
+    "cr_await",
+    "ag_frame",
+    "ag_code",
+    "ag_await",
+    "f_globals",
+    "f_locals",
+    "f_builtins",
+    "f_code",
+    "f_back",
+    "tb_frame",
+    "tb_next",
+    "co_code",
+    "co_consts",
+    "co_names",
+    "func_globals",
+    "func_code",
+    "mro",
+})
+
+_BLOCKED_TYPES = (
+    types.FrameType,
+    types.CodeType,
+    types.TracebackType,
+    types.ModuleType,
+)
 
 
 class SafeString(str):
@@ -92,7 +125,8 @@ def resolve_dotted_path(expr: str, context: Dict[str, Any]) -> Any:
         (expr.startswith("'") and expr.endswith("'"))
         or (expr.startswith('"') and expr.endswith('"'))
     ):
-        return expr[1:-1]
+        q = expr[0]
+        return expr[1:-1].replace("\\" + q, q).replace("\\\\", "\\")
     # Check for number
     try:
         if "." in expr:
@@ -110,12 +144,16 @@ def resolve_dotted_path(expr: str, context: Dict[str, Any]) -> Any:
         return None
 
     parts = expr.split(".")
-    if any(not p or p.startswith("_") for p in parts):
+    if any(not p or p.startswith("_") or p in _BLOCKED_ATTRS for p in parts):
         return ""
 
     current: Any = context.get(parts[0], "")
+    if isinstance(current, _BLOCKED_TYPES):
+        return ""
 
     for part in parts[1:]:
+        if part in _BLOCKED_ATTRS:
+            return ""
         if current is None or current == "":
             return ""
 
@@ -129,7 +167,7 @@ def resolve_dotted_path(expr: str, context: Dict[str, Any]) -> Any:
                 return ""
         elif hasattr(current, part):
             attr = getattr(current, part)
-            if callable(attr):
+            if callable(attr) or isinstance(attr, _BLOCKED_TYPES):
                 return ""
             current = attr
         else:

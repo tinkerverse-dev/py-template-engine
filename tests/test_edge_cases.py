@@ -87,3 +87,24 @@ class TestTemplateEdgeCases(unittest.TestCase):
         non_obj = self._run_cli("--context", "[1, 2, 3]")
         self.assertEqual(non_obj.returncode, 1)
         self.assertIn("JSON object", non_obj.stderr)
+
+    def test_blocks_generator_frame_and_module_ssti_attributes(self) -> None:
+        gen = (x for x in [1, 2, 3])
+        self.assertEqual(render_template("{{ gen.gi_frame }}", {"gen": gen}), "")
+        self.assertEqual(render_template("{{ gen.gi_frame.f_globals }}", {"gen": gen}), "")
+        self.assertEqual(render_template("{{ gen.gi_code }}", {"gen": gen}), "")
+        self.assertEqual(render_template("{{ mod.path }}", {"mod": os}), "")
+
+    def test_escaped_quotes_in_filter_args_and_strict_closing_tags(self) -> None:
+        self.assertEqual(
+            render_template("{{ missing | default('it\\'s | ok') }}", {}),
+            "it&#x27;s | ok",
+        )
+        for bad in (
+            "{% if ok %}yes{% endif trailing %}",
+            "{% if ok %}yes{% else trailing %}no{% endif %}",
+            "{% for x in items %}{{ x }}{% else trailing %}none{% endfor %}",
+        ):
+            with self.subTest(template=bad):
+                with self.assertRaises(SyntaxError):
+                    Template(bad)

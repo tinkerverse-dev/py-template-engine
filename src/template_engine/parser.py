@@ -62,7 +62,8 @@ def parse_var_expression(raw_content: str) -> VarNode:
             (arg.startswith("'") and arg.endswith("'"))
             or (arg.startswith('"') and arg.endswith('"'))
         ):
-            arg = arg[1:-1]
+            q = arg[0]
+            arg = arg[1:-1].replace("\\" + q, q).replace("\\\\", "\\")
         filters.append((filter_name, arg))
 
     return VarNode(base_expr, filters)
@@ -135,12 +136,16 @@ class Parser:
                 branch_body = self._parse_until({"elif", "else", "endif"})
                 elif_branches.append((elif_cond, branch_body))
             elif tag == "else":
+                if len(parts) != 1:
+                    raise SyntaxError(f"Malformed 'else' tag: {tok.content!r}")
                 if seen_else:
                     raise SyntaxError("Duplicate 'else' branch in 'if' block")
                 seen_else = True
                 self.pos += 1
                 false_body = self._parse_until({"endif"})
             elif tag == "endif":
+                if len(parts) != 1:
+                    raise SyntaxError(f"Malformed 'endif' tag: {tok.content!r}")
                 self.pos += 1
                 closed = True
                 break
@@ -171,6 +176,8 @@ class Parser:
                 parts = tok.content.split()
                 tag = parts[0] if parts else ""
                 if tag in ("else", "empty"):
+                    if len(parts) != 1:
+                        raise SyntaxError(f"Malformed {tag!r} tag: {tok.content!r}")
                     self.pos += 1
                     else_body = self._parse_until({"endfor"})
 
