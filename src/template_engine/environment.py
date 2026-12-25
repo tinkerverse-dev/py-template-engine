@@ -1,7 +1,9 @@
 """Expression evaluation, filter pipeline, and HTML entity escaping."""
 
+from __future__ import annotations
+
 import html
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict
 
 
 class SafeString(str):
@@ -11,6 +13,8 @@ class SafeString(str):
 
 def escape_html(val: Any) -> str:
     """Escapes HTML entities unless marked with SafeString."""
+    if val is None:
+        return ""
     s = str(val)
     if isinstance(val, SafeString):
         return s
@@ -27,6 +31,30 @@ def _to_num(v: Any) -> Any:
         return 0
 
 
+def _filter_round(v: Any, arg: str) -> Any:
+    if v is None:
+        return 0
+    try:
+        num = float(v)
+        digits = int(arg) if arg else 0
+    except (ValueError, TypeError):
+        return 0
+    return round(num, digits)
+
+
+def _filter_truncate(v: Any, arg: str) -> str:
+    text = str(v) if v is not None else ""
+    if not arg:
+        return text
+    try:
+        limit = int(arg)
+    except ValueError:
+        return text
+    if limit < 0:
+        return ""
+    return (text[:limit] + "...") if len(text) > limit else text
+
+
 DEFAULT_FILTERS: Dict[str, Callable] = {
     "upper": lambda v, _: str(v).upper(),
     "lower": lambda v, _: str(v).lower(),
@@ -37,14 +65,14 @@ DEFAULT_FILTERS: Dict[str, Callable] = {
     "count": lambda v, _: len(v) if hasattr(v, "__len__") else 0,
     "join": lambda v, arg: (arg if arg is not None else ", ").join(str(x) for x in v) if isinstance(v, (list, tuple)) else str(v),
     "default": lambda v, arg: arg if not v else v,
-    "safe": lambda v, _: SafeString(str(v)),
+    "safe": lambda v, _: SafeString("" if v is None else str(v)),
     "abs": lambda v, _: abs(_to_num(v)),
-    "round": lambda v, arg: round(float(v), int(arg) if arg else 0) if v is not None else 0,
+    "round": _filter_round,
     "reverse": lambda v, _: list(reversed(v)) if isinstance(v, (list, tuple)) else str(v)[::-1],
     "first": lambda v, _: v[0] if (hasattr(v, "__getitem__") and len(v) > 0) else "",
     "last": lambda v, _: v[-1] if (hasattr(v, "__getitem__") and len(v) > 0) else "",
     "sort": lambda v, _: sorted(v) if hasattr(v, "__iter__") else v,
-    "truncate": lambda v, arg: (str(v)[: int(arg)] + "...") if arg and len(str(v)) > int(arg) else str(v),
+    "truncate": _filter_truncate,
 }
 
 
@@ -54,13 +82,16 @@ def register_filter(name: str, fn: Callable) -> None:
 
 
 def resolve_dotted_path(expr: str, context: Dict[str, Any]) -> Any:
-    """Resolves dotted variable lookup: e.g. user.profile.name or items.0."""
+    """Resolves dotted variable lookup (e.g. user.profile.name or items.0) while blocking private/dunder and callable access."""
     expr = expr.strip()
     if not expr:
         return ""
 
     # Check for string literal
-    if (expr.startswith("'") and expr.endswith("'")) or (expr.startswith('"') and expr.endswith('"')):
+    if len(expr) >= 2 and (
+        (expr.startswith("'") and expr.endswith("'"))
+        or (expr.startswith('"') and expr.endswith('"'))
+    ):
         return expr[1:-1]
     # Check for number
     try:
@@ -79,6 +110,9 @@ def resolve_dotted_path(expr: str, context: Dict[str, Any]) -> Any:
         return None
 
     parts = expr.split(".")
+    if any(not p or p.startswith("_") for p in parts):
+        return ""
+
     current: Any = context.get(parts[0], "")
 
     for part in parts[1:]:
@@ -94,7 +128,10 @@ def resolve_dotted_path(expr: str, context: Dict[str, Any]) -> Any:
             except ValueError:
                 return ""
         elif hasattr(current, part):
-            current = getattr(current, part)
+            attr = getattr(current, part)
+            if callable(attr):
+                return ""
+            current = attr
         else:
             return ""
 
@@ -102,7 +139,7 @@ def resolve_dotted_path(expr: str, context: Dict[str, Any]) -> Any:
 
 
 def evaluate_condition(cond_str: str, context: Dict[str, Any]) -> bool:
-    """Evaluates simple truthiness, logical operators (and/or), and comparison conditions."""
+    """Evaluates truthiness, logical operators (and/or/not), and comparison conditions."""
     cond = cond_str.strip()
     if not cond:
         return False
@@ -128,22 +165,24 @@ def evaluate_condition(cond_str: str, context: Dict[str, Any]) -> bool:
             left_val = resolve_dotted_path(left_str.strip(), context)
             right_val = resolve_dotted_path(right_str.strip(), context)
 
-            if op == "==":
-                return left_val == right_val
-            elif op == "!=":
-                return left_val != right_val
-            elif op == ">=":
-                return left_val >= right_val
-            elif op == "<=":
-                return left_val <= right_val
-            elif op == ">":
-                return left_val > right_val
-            elif op == "<":
-                return left_val < right_val
-            elif op == " in ":
-                return left_val in right_val
+            try:
+                if op == "==":
+                    return bool(left_val == right_val)
+                elif op == "!=":
+                    return bool(left_val != right_val)
+                elif op == ">=":
+                    return bool(left_val >= right_val)
+                elif op == "<=":
+                    return bool(left_val <= right_val)
+                elif op == ">":
+                    return bool(left_val > right_val)
+                elif op == "<":
+                    return bool(left_val < right_val)
+                elif op == " in ":
+                    return bool(left_val in right_val)
+            except TypeError:
+                return False
 
     # Fallback to boolean truthiness of resolved variable
     val = resolve_dotted_path(cond, context)
     return bool(val)
-
