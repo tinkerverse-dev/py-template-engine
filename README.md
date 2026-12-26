@@ -1,5 +1,8 @@
 # py-template-engine
 
+[![CI](https://github.com/tinkerverse-dev/py-template-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/tinkerverse-dev/py-template-engine/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 An HTML template engine implemented from scratch in pure Python using only the standard library.
 
 Templates are tokenized into text, variable expressions, block tags, and stripped comments, parsed by a recursive-descent parser into an AST, and evaluated against a context dictionary with `SafeString` HTML autoescaping, quote-aware filter pipelines, `if`/`elif`/`else` boolean expressions, and `for`/`else` loops with nested `loop.parent` metadata.
